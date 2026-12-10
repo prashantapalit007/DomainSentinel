@@ -2,4 +2,4 @@
 # gunicorn from Debian packages; this file is for tests and linting only.
 flask>=3.0,<4
 pytest>=8
-ruff>=0.8
+ruff>=0.17.6
