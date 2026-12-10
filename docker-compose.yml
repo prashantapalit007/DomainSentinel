@@ -1,0 +1,39 @@
+services:
+  bind:
+    build: .
+    image: dns-firewall
+    entrypoint: ["/entrypoint.sh"]
+    ports:
+      - "${DNS_BIND:-127.0.0.1}:53:53/udp"
+      - "${DNS_BIND:-127.0.0.1}:53:53/tcp"
+    volumes:
+      - data:/var/lib/dnsfw
+    healthcheck:
+      test: ["CMD", "rndc", "-k", "/var/lib/dnsfw/keys/rndc.key", "status"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  dashboard:
+    build: .
+    image: dns-firewall
+    user: bind
+    working_dir: /app
+    # One worker: zone edits are serialised with an in-process lock.
+    command: ["gunicorn", "-w", "1", "--threads", "4", "-b", "0.0.0.0:8080", "app:app"]
+    environment:
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:?set DASHBOARD_PASSWORD in .env}
+      RNDC_SERVER: bind
+      FEED_REFRESH_MINUTES: ${FEED_REFRESH_MINUTES:-60}
+      FEEDS_ENABLED: ${FEEDS_ENABLED:-1}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - data:/var/lib/dnsfw
+    depends_on:
+      bind:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  data:

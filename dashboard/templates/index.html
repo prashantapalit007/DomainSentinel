@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS Firewall</title>
+<style>
+  :root {
+    --bg:#f4f6f8; --card:#ffffff; --text:#16212b; --muted:#64707d; --line:#e2e8ee;
+    --accent:#0b6e75; --accent-soft:#e6f2f3; --bad:#b3372f; --bad-soft:#fbeeed;
+    --ok:#1a8f5c; --shadow:0 1px 2px rgb(16 33 43 / .05), 0 4px 14px rgb(16 33 43 / .06);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0d1319; --card:#151c24; --text:#e8edf2; --muted:#8b98a5; --line:#26313c;
+      --accent:#4cc3cb; --accent-soft:#12333a; --bad:#f08a80; --bad-soft:#3a1d1c;
+      --ok:#5fd39d; --shadow:0 1px 2px rgb(0 0 0 / .4), 0 6px 18px rgb(0 0 0 / .35);
+    }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 16px 40px; background:var(--bg); color:var(--text);
+         font:15px/1.55 ui-sans-serif,system-ui,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  main { max-width:1080px; margin:0 auto; }
+
+  header { position:sticky; top:0; z-index:10; display:flex; align-items:center; gap:14px;
+           flex-wrap:wrap; padding:14px 2px 12px; background:var(--bg);
+           border-bottom:1px solid var(--line); margin-bottom:18px; }
+  .brand { display:flex; align-items:center; gap:10px; margin-right:auto; }
+  .brand svg { width:26px; height:26px; color:var(--accent); }
+  h1 { font-size:19px; font-weight:650; letter-spacing:-.2px; margin:0; }
+  h2 { font-size:12px; font-weight:700; letter-spacing:.09em; text-transform:uppercase;
+       color:var(--muted); margin:0 0 14px; }
+  .pill { display:inline-flex; align-items:center; gap:7px; padding:4px 12px; border-radius:999px;
+          font-size:12.5px; font-weight:600; border:1px solid var(--line); background:var(--card); }
+  .pill .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); }
+  .pill.up .dot { background:var(--ok); animation:pulse 2s ease infinite; }
+  .pill.down .dot { background:var(--bad); }
+  .pill.up { color:var(--ok); } .pill.down { color:var(--bad); }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
+  #updated { font-size:12.5px; color:var(--muted); }
+  #toggle { background:none; border:1px solid var(--line); color:var(--muted); border-radius:8px;
+            width:30px; height:30px; cursor:pointer; display:inline-flex; align-items:center;
+            justify-content:center; padding:0; }
+  #toggle:hover { color:var(--accent); border-color:var(--accent); }
+  #toggle svg { width:15px; height:15px; }
+
+  section { margin-top:26px; }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); }
+  .stats { grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px;
+          padding:18px 20px; box-shadow:var(--shadow); overflow-x:auto; }
+  .card table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:7px 8px 7px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  tr:last-child td { border-bottom:0; }
+  tbody tr:hover td { background:color-mix(in srgb, var(--accent) 4%, transparent); }
+  th { font-size:11.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
+  td.dom { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:13px; }
+
+  .statcard { display:flex; align-items:center; gap:14px; }
+  .icon { flex:0 0 auto; width:40px; height:40px; border-radius:11px; display:flex;
+          align-items:center; justify-content:center; background:var(--accent-soft); color:var(--accent); }
+  .icon.bad { background:var(--bad-soft); color:var(--bad); }
+  .icon svg { width:20px; height:20px; }
+  .statcard .num { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; }
+  .statcard .muted { font-size:12.5px; }
+
+  .bar-wrap { position:relative; }
+  .bar { height:4px; margin-top:4px; background:var(--accent); opacity:.85; border-radius:3px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .empty { color:var(--muted); font-size:13.5px; padding:10px 0; }
+
+  form.addrule textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line);
+           border-radius:9px; padding:9px 11px; font:13px/1.5 ui-monospace,Menlo,Consolas,monospace; resize:vertical; }
+  form.addrule textarea:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  button { background:var(--accent); color:var(--card); border:0; border-radius:9px;
+           padding:8px 16px; font-size:13.5px; font-weight:600; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  button.link { background:none; color:var(--bad); padding:2px 6px; font-weight:600; font-size:12.5px; }
+  button.link:hover { filter:none; background:var(--bad-soft); }
+  .listhead { display:flex; align-items:center; gap:10px; margin:14px 0 8px; }
+  .listhead h2 { margin:0; flex:1; }
+  .count { font-size:12px; font-weight:600; color:var(--accent); background:var(--accent-soft);
+           border-radius:999px; padding:2px 10px; }
+  .search { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px;
+            padding:6px 10px; font-size:13px; width:150px; }
+  .search:focus { outline:2px solid var(--accent); outline-offset:1px; }
+  .rules { max-height:280px; overflow-y:auto; }
+  .flash { margin:0 0 4px; padding:10px 14px; border-radius:10px; border:1px solid var(--line);
+           border-left:3px solid var(--accent); background:var(--card); font-size:14px; }
+  .flash + .flash { margin-top:8px; }
+  .tag { display:inline-block; margin-right:6px; padding:1px 7px; border-radius:999px;
+         font-size:10.5px; font-weight:600; vertical-align:1px; }
+  .tag-urlhaus { background:var(--bad-soft); color:var(--bad); }
+  .tag-openphish { background:#fdf1e0; color:#b06a14; }
+  .tag-stevenblack { background:#efe9fc; color:#6b46c8; }
+  .tag-adguard { background:#e3f4ea; color:#1a8f5c; }
+  @media (prefers-color-scheme: dark) {
+    .tag-openphish { background:#3a2a17; color:#f0b570; }
+    .tag-stevenblack { background:#2a2140; color:#b79df5; }
+    .tag-adguard { background:#15301f; color:#5fd39d; }
+  }
+  .feedhead { display:flex; align-items:flex-start; gap:9px; }
+  .feedhead .dot { width:8px; height:8px; border-radius:50%; flex:0 0 auto; margin-top:6px; background:var(--muted); }
+  .feedhead .dot.ok { background:var(--ok); }
+  .feedhead .dot.err { background:var(--bad); }
+  .feedname { font-weight:650; font-size:14.5px; }
+  .feedmeta { font-size:12.5px; color:var(--muted); }
+  button.small { padding:4px 10px; font-size:12px; }
+  button.danger { background:var(--bad); }
+  button.link.ok { color:var(--ok); }
+  button.link.ok:hover { background:color-mix(in srgb, var(--ok) 12%, transparent); }
+  footer { margin-top:26px; padding-top:14px; border-top:1px solid var(--line); }
+  @media (max-width:640px) { .stats { grid-template-columns:repeat(2,1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5.5v5.6c0 5 3.4 9.4 8 10.9 4.6-1.5 8-5.9 8-10.9V5.5L12 2z"/><path d="M12 8.5v4M12 15.8h.01"/></svg>
+      <h1>DNS Firewall</h1>
+    </div>
+    <span id="bind-status" class="pill {{ 'up' if up else 'down' }}"><span class="dot"></span>BIND {{ 'running' if up else 'unreachable' }}</span>
+    <span id="updated">updated just now</span>
+    <button id="toggle" title="Pause auto-refresh" aria-label="Pause auto-refresh">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+    </button>
+  </header>
+
+  {% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}
+
+  <section>
+    <h2>Overview</h2>
+    <div class="grid stats">
+      {% set icons = {
+        'Queries': '<path d="M4 6h16M4 12h16M4 18h10"/>',
+        'Blocked': '<path d="M12 2 4 5.5v5.6c0 5 3.4 9.4 8 10.9 4.6-1.5 8-5.9 8-10.9V5.5L12 2z"/><path d="m8.5 11 2 2 5-5"/>',
+        'Block rate': '<circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 4.5"/>',
+        'Clients': '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15.8 14.2c2.4.2 4.1 1.7 4.7 4.3"/>'
+      } %}
+      {% for label, value in [('Queries', stats.total), ('Blocked', stats.blocked), ('Block rate', stats.percent), ('Clients', stats.clients)] %}
+      <div class="card statcard">
+        <div class="icon {{ 'bad' if label == 'Blocked' else '' }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ icons[label] | safe }}</svg></div>
+        <div>
+          <div class="num" data-stat="{{ 'percent' if label == 'Block rate' else label|lower }}">{{ value }}{% if label == 'Block rate' %}<span class="muted" style="font-size:15px">%</span>{% endif %}</div>
+          <div class="muted">{{ label }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section>
+    <h2>Activity</h2>
+    <div class="grid">
+      {% for title, rows, key in [('Top blocked domains', stats.top_blocked, 'top-blocked'), ('Top clients', stats.top_clients, 'top-clients')] %}
+      <div class="card">
+        <h2>{{ title }}</h2>
+        <table>
+          <tbody data-live="{{ key }}">
+          {% for name, count in rows %}
+            <tr><td class="dom bar-wrap">{{ name }}<div class="bar" data-max="{{ count }}" style="width:{{ 100 * count / rows[0][1] }}%"></div></td><td class="num">{{ count }}</td></tr>
+          {% else %}<tr><td class="empty">No data yet</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section>
+    <h2>Policy lists</h2>
+    <div class="grid">
+      {% for kind in ['block', 'allow'] %}
+      <div class="card">
+        <div class="listhead">
+          <h2>{{ kind|title }}list</h2>
+          <span class="count" data-count="{{ kind }}">{{ lists[kind]|length }}</span>
+          <input class="search" type="search" placeholder="Filter…" aria-label="Filter {{ kind }}list"
+                 data-filter="{{ kind }}">
+        </div>
+        <form class="addrule" method="post" action="/rules/{{ kind }}/add">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <textarea name="domains" rows="3" placeholder="One domain per line (hosts-file lines work too)"></textarea>
+          <div style="margin-top:10px"><button>Add to {{ kind }}list</button></div>
+        </form>
+        <div class="rules">
+          <table>
+            <tbody data-list="{{ kind }}">
+            {% for domain in lists[kind][:200] %}
+              <tr><td class="dom">{{ domain }}{% if kind == 'block' %}{% for src in badges.get(domain, []) %}<span class="tag tag-{{ src }}">{{ feed_names[src] }}</span>{% endfor %}{% endif %}</td><td class="num">
+                <form method="post" action="/rules/{{ kind }}/remove" style="display:inline">
+                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="domains" value="{{ domain }}">
+                  <button class="link">Remove</button>
+                </form></td></tr>
+            {% else %}<tr><td class="empty">List is empty — paste domains above.</td></tr>{% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if lists[kind]|length > 200 %}<div class="muted" style="margin-top:8px">Showing the first 200.</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section>
+    <h2>Threat feeds</h2>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(250px,1fr))">
+      {% for f in feeds %}
+      <div class="card">
+        <div class="feedhead">
+          <span class="dot {{ 'ok' if f.last_sync and not f.last_error else ('err' if f.last_error else '') }}"></span>
+          <div style="min-width:0">
+            <div class="feedname">{{ f.name }}</div>
+            <div class="feedmeta">{{ f.desc }}</div>
+          </div>
+        </div>
+        <div class="feedmeta" style="margin:10px 0 12px">
+          {% if f.last_error %}
+            <span style="color:var(--bad)">last sync failed:</span> {{ f.last_error }}
+          {% else %}
+            <span data-sync data-iso="{{ f.last_sync or '' }}">{{ f.last_sync or 'never synced' }}</span> · {{ f.domains }} domains · {{ f.queued }} queued
+          {% endif %}
+        </div>
+        <form method="post" action="/feeds/sync">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="feed" value="{{ f.id }}">
+          <button class="small">Sync now</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="listhead">
+        <h2>Pending review</h2>
+        <span class="count" data-count="pending">{{ pending_count }}</span>
+        <input class="search" type="search" placeholder="Filter…" aria-label="Filter pending domains" data-filter="pending">
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; margin:0 0 10px">
+        <form method="post" action="/feeds/approve">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="all" value="1">
+          <button>Approve all ({{ pending_count }})</button>
+        </form>
+        <form method="post" action="/feeds/reject">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="all" value="1">
+          <button class="danger">Reject all</button>
+        </form>
+        <span class="muted" style="align-self:center">Feed domains wait here — nothing is blocked until you approve it.</span>
+      </div>
+      <div class="rules">
+        <table>
+          <tbody data-list="pending">
+          {% for domain, entry in pending %}
+            <tr>
+              <td class="dom">{% for src in entry.sources %}<span class="tag tag-{{ src }}">{{ feed_names[src] }}</span>{% endfor %}{{ domain }}</td>
+              <td class="num">
+                <form method="post" action="/feeds/approve" style="display:inline">
+                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="domains" value="{{ domain }}">
+                  <button class="link ok">Approve</button>
+                </form>
+                <form method="post" action="/feeds/reject" style="display:inline">
+                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="domains" value="{{ domain }}">
+                  <button class="link">Reject</button>
+                </form>
+              </td>
+            </tr>
+          {% else %}<tr><td class="empty">Queue is empty — feeds will fill it on the next sync.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if pending_count > 300 %}<div class="muted" style="margin-top:8px">Showing the newest 300 of {{ pending_count }} — use Approve all or the filter.</div>{% endif %}
+      <div class="muted" style="margin-top:8px">Approved from feeds: {{ approved_count }} · Rejected: {{ rejected_count }} · Feeds refresh hourly (FEED_REFRESH_MINUTES).</div>
+    </div>
+  </section>
+
+  <section>
+    <div class="card">
+      <h2>Recent blocks</h2>
+      <table>
+        <thead><tr><th>Time</th><th>Client</th><th>Domain</th><th class="num">Type</th></tr></thead>
+        <tbody data-live="recent">
+        {% for time, client, domain, qtype in stats.recent %}
+          <tr><td class="muted">{{ time }}</td><td class="dom">{{ client }}</td><td class="dom">{{ domain }}</td><td class="num">{{ qtype }}</td></tr>
+        {% else %}<tr><td colspan="4" class="empty">Nothing blocked yet.</td></tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer class="muted">
+    Statistics cover the last 5 MB of the current log file. Live values refresh every 10&nbsp;s.
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var INTERVAL = 10000, paused = false, last = Date.now(), timer = null;
+  var updated = document.getElementById("updated");
+  var toggle = document.getElementById("toggle");
+
+  var ICON_PAUSE = '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+  var ICON_PLAY = '<polygon points="7,5 19,12 7,19" fill="currentColor" stroke="none"/>';
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function setBars(tbody) {
+    var first = tbody.querySelector("tr .bar");
+    if (!first) return;
+    var max = parseInt(first.dataset.max || "0", 10) || 1;
+    tbody.querySelectorAll("tr .bar").forEach(function (bar) {
+      bar.style.width = Math.max(4, 100 * (+bar.dataset.max) / max) + "%";
+    });
+  }
+  function topRows(pairs) {
+    if (!pairs.length) return '<tr><td class="empty">No data yet</td></tr>';
+    var max = pairs[0][1] || 1;
+    return pairs.map(function (p) {
+      return '<tr><td class="dom bar-wrap">' + esc(p[0]) +
+        '<div class="bar" data-max="' + (+p[1]) + '" style="width:' + Math.max(4, 100 * p[1] / max) + '%"></div></td>' +
+        '<td class="num">' + (+p[1]) + "</td></tr>";
+    }).join("");
+  }
+  function recentRows(rows) {
+    if (!rows.length) return '<tr><td colspan="4" class="empty">Nothing blocked yet.</td></tr>';
+    return rows.map(function (r) {
+      return '<tr><td class="muted">' + esc(r[0]) + '</td><td class="dom">' + esc(r[1]) +
+        '</td><td class="dom">' + esc(r[2]) + '</td><td class="num">' + esc(r[3]) + "</td></tr>";
+    }).join("");
+  }
+  function apply(s) {
+    document.querySelector('[data-stat="queries"]').textContent = s.total;
+    document.querySelector('[data-stat="blocked"]').textContent = s.blocked;
+    document.querySelector('[data-stat="percent"]').textContent = s.percent;
+    document.querySelector('[data-stat="clients"]').textContent = s.clients;
+    var tb = document.querySelector('[data-live="top-blocked"]');
+    var tc = document.querySelector('[data-live="top-clients"]');
+    var rc = document.querySelector('[data-live="recent"]');
+    if (tb) { tb.innerHTML = topRows(s.top_blocked); setBars(tb); }
+    if (tc) { tc.innerHTML = topRows(s.top_clients); setBars(tc); }
+    if (rc) rc.innerHTML = recentRows(s.recent);
+    last = Date.now();
+  }
+  function refresh() {
+    fetch("/api/stats", { headers: { Accept: "application/json" } })
+      .then(function (r) {
+        return r.ok && (r.headers.get("content-type") || "").indexOf("json") >= 0 ? r.json() : null;
+      })
+      .then(function (s) { if (s && typeof s.total === "number") apply(s); })
+      .catch(function () { /* keep the last good values */ });
+  }
+  function rel(iso) {
+    if (!iso) return "never synced";
+    var t = Date.parse(iso);
+    if (!t) return iso;
+    var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+    if (s < 90) return "synced just now";
+    if (s < 5400) return "synced " + Math.round(s / 60) + "m ago";
+    if (s < 129600) return "synced " + Math.round(s / 3600) + "h ago";
+    return "synced " + Math.round(s / 86400) + "d ago";
+  }
+  function syncLabels() {
+    document.querySelectorAll("[data-sync]").forEach(function (el) { el.textContent = rel(el.dataset.iso); });
+  }
+  function tick() {
+    var secs = Math.max(0, Math.round((Date.now() - last) / 1000));
+    updated.textContent = secs < 3 ? "updated just now" : "updated " + secs + "s ago";
+    syncLabels();
+  }
+  function start() { if (!timer) timer = setInterval(refresh, INTERVAL); }
+  function stop() { clearInterval(timer); timer = null; }
+
+  toggle.addEventListener("click", function () {
+    paused = !paused;
+    toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+      (paused ? ICON_PLAY : ICON_PAUSE) + "</svg>";
+    toggle.title = paused ? "Resume auto-refresh" : "Pause auto-refresh";
+    if (paused) { stop(); } else { start(); refresh(); }
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { stop(); } else { start(); refresh(); }
+  });
+  document.querySelectorAll("[data-filter]").forEach(function (input) {
+    input.addEventListener("input", function () {
+      var q = input.value.toLowerCase();
+      var tbody = document.querySelector('[data-list="' + input.dataset.filter + '"]');
+      if (!tbody) return;
+      tbody.querySelectorAll("tr").forEach(function (tr) {
+        tr.style.display = tr.textContent.toLowerCase().indexOf(q) >= 0 ? "" : "none";
+      });
+    });
+  });
+
+  setInterval(tick, 1000);
+  start();
+})();
+</script>
+</body>
+</html>

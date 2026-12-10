@@ -1,0 +1,43 @@
+name: Bug report
+description: Something is broken or behaves unexpectedly
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you expect instead? Include the dashboard error message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Add `ads.example.com` to the blocklist
+        2. Run `dig @127.0.0.1 ads.example.com`
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Output of `docker compose logs` (redact client IPs if needed).
+      render: shell
+  - type: input
+    id: version
+    attributes:
+      label: Commit, tag or release
+      description: Output of `git rev-parse --short HEAD` (or the release you downloaded).
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        OS and version, Docker `docker --version`, Compose `docker compose version`
+        Where it runs (bare metal, VM, NAS, VPS)
+    validations:
+      required: true
